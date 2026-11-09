@@ -702,7 +702,7 @@ in its provenance and QC.
 ## CT-to-MATLAB workflow
 
 Use a fresh `legacy/` folder for each native CT and MPR run. The example below
-uses NSHA04's native `Cardiac CT - 28 SEP 2021` DICOM study and a full DICOM
+uses NSHA04's native cardiac CT DICOM study and a full DICOM
 short-axis MPR stored at `data/derived/ct-mpr/nsha04-cardiac-sa/`. First run
 `inspect-dicom` for each input and replace both UID placeholders with explicit,
 regular CT series UIDs from their inventories.
@@ -710,7 +710,7 @@ regular CT series UIDs from their inventories.
 ```bash
 conda activate vtseg-ct121
 export LD_LIBRARY_PATH="$CONDA_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-nativeStudy='data/diagnostics/NSHA4/Diagnostics/ECGi-VT- 01-04- Cardiac CT- 28 SEP 2021/DICOM'
+nativeStudy='data/diagnostics/CASE/Diagnostics/<CT study>/DICOM'
 mprStudy='data/derived/ct-mpr/nsha04-cardiac-sa'
 nativeCase='results/legacy/nsha04-ct-native-v1'
 mprCase='results/legacy/nsha04-ct-sa-v1'

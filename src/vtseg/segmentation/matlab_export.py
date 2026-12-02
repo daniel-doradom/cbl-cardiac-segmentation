@@ -17,6 +17,7 @@ import nibabel as nib
 import numpy as np
 import pydicom
 
+from vtseg.dicom.paths import resolve_source_dicoms
 from vtseg.errors import NormalizationError
 from vtseg.provenance import (
     base_provenance,
@@ -234,7 +235,10 @@ def export_matlab_case(
         raise NormalizationError("--rv-free-wall-mm must be a finite, non-negative distance")
     if rv_free_wall_mm > 0 and modality != "CT":
         raise NormalizationError("--rv-free-wall-mm is supported only for CT MATLAB exports")
-    instance_paths = [Path(p) for p in selection["selected_instance_paths"]]
+    instance_paths = resolve_source_dicoms(
+        selection["selected_instance_paths"],
+        data_root=Path(repo_root) / "data" if repo_root is not None else None,
+    )
 
     image = nib.load(str(image_path))
     volumes: dict[str, np.ndarray] = {}

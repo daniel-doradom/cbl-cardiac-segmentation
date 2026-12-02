@@ -38,8 +38,12 @@ commands are in the ignored `docs/handover.local.md`.
 
 Prepared cases record their DICOM inputs as absolute server paths
 (`results/legacy/<run>/source/selected_series.json`). `export-matlab-seg` copies
-DICOMs from those paths. On the laptop, either run exports on the server or
-make the same absolute path exist locally (a symlink to the copied data).
+DICOMs from those paths. When a stored path does not exist, it now looks for the
+same file under this repo's `data/` folder: the part after `diagnostics/` is
+looked up in `data/diagnostics/`, and the part after `weasis-exports/` in
+`data/derived/weasis-exports/`. If any file is still missing, the export stops
+before writing anything. The three `nsha03-mri-adaptive*` runs point to scans
+that no longer exist anywhere, so they cannot be exported.
 
 ## Half-finished
 

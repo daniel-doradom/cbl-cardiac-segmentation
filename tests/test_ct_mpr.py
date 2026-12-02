@@ -191,6 +191,33 @@ def test_ct_dicom_to_mpr_review_promotion_matlab_round_trip(tmp_path, dicom_writ
     import_matlab_case(layout_case, best, best / "manual-layout" / "normalized")
     assert (best / "manual-layout" / "normalized" / "combined_labels.nii.gz").is_file()
 
+    # A case prepared on another machine stores DICOM paths that do not exist here;
+    # the export finds the same files under the repo's data/ folder instead.
+    selection_path = best / "source" / "selected_series.json"
+    selection = json.loads(selection_path.read_text())
+    repo = tmp_path / "repo"
+    moved = []
+    for stored in selection["selected_instance_paths"]:
+        name = stored.rsplit("/", 1)[-1]
+        local = repo / "data" / "derived" / "weasis-exports" / "series-a" / name
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(open(stored, "rb").read())
+        moved.append(f"/no-such-server/vtseg-data/weasis-exports/series-a/{name}")
+    selection["selected_instance_paths"] = moved
+    selection_path.write_text(json.dumps(selection))
+    with pytest.raises(NormalizationError, match="not found at their stored paths"):
+        export_matlab_case(
+            best / "segmentation" / "selected" / "normalized", best, tmp_path / "matlab-stale",
+            start_slice=1, end_slice=4, slices=3, slicer_approved=True,
+        )
+    assert not (tmp_path / "matlab-stale").exists()
+    relocated = export_matlab_case(
+        best / "segmentation" / "selected" / "normalized", best, tmp_path / "matlab-relocated",
+        start_slice=1, end_slice=4, slices=3, slicer_approved=True, repo_root=repo,
+    )
+    assert relocated["slices"][0]["source_dicom_path"].startswith(str(repo / "data"))
+    assert (tmp_path / "matlab-relocated" / "work" / "raw" / "slice_0003.dcm").is_file()
+
 
 def test_ct_matlab_export_optional_rv_free_wall_proxy(tmp_path, dicom_writer):
     pytest.importorskip("scipy.io")

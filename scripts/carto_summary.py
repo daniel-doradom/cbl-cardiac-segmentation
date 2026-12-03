@@ -1,7 +1,8 @@
 """Summarise one CARTO 3 text export: maps, main map voltage/LAT, rhythm during mapping,
 VisiTag ablation sites, PaSo templates and pace maps. Writes carto_summary.json + a figure.
-Usage: python -I scripts/carto_summary.py EXPORT_ROOT OUT_DIR   (EXPORT_ROOT = folder holding *_car.txt;
-it is searched recursively if the car files are deeper)
+Usage: python -I scripts/carto_summary.py EXPORT_ROOT OUT_DIR [--map NAME]
+(EXPORT_ROOT = folder holding *_car.txt, searched recursively if deeper. The main map is the
+one with the most points unless --map names it, e.g. --map "1-LV NSR".)
 """
 import json, re, sys
 from collections import Counter
@@ -9,7 +10,13 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import find_peaks, butter, sosfiltfilt
 
-root, out = Path(sys.argv[1]), Path(sys.argv[2])
+import argparse
+_ap = argparse.ArgumentParser()
+_ap.add_argument("root", type=Path)
+_ap.add_argument("out", type=Path)
+_ap.add_argument("--map", dest="main_map", default=None)
+_args = _ap.parse_args()
+root, out = _args.root, _args.out
 cars = list(root.rglob("*_car.txt"))
 if not cars:
     sys.exit(f"no *_car.txt under {root}")
@@ -55,7 +62,12 @@ for c in sorted(src.glob("*_car.txt")):
     d = read_car(c)
     maps[name] = {"points": 0 if d is None else len(d["bip"]), "mesh": name in meshes}
 summary["maps"] = maps
-main = max(maps, key=lambda k: maps[k]["points"])
+if _args.main_map:
+    if _args.main_map not in maps:
+        sys.exit(f"map {_args.main_map!r} not found; maps: {sorted(maps)}")
+    main = _args.main_map
+else:
+    main = max(maps, key=lambda k: maps[k]["points"])
 car = read_car(src / f"{main}_car.txt")
 bip, uni, lat = car["bip"], car["uni"], car["lat"]
 summary["main_map"] = {

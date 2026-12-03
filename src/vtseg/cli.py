@@ -9,6 +9,7 @@ from pathlib import Path
 from vtseg.dicom.convert import prepare_series
 from vtseg.dicom.series import inventory_report, scan_headers
 from vtseg.errors import VTSegError
+from vtseg.ecg.measure import measure as measure_ecg, save_plot as save_ecg_plot
 from vtseg.provenance import write_json
 from vtseg.qc.masks import run_case_qc
 from vtseg.review import collect_review
@@ -230,6 +231,13 @@ def build_parser() -> argparse.ArgumentParser:
     qc_parser = sub.add_parser("qc-masks", help="recompute QC for normalized masks")
     qc_parser.add_argument("case_directory", type=Path)
 
+    ecg_parser = sub.add_parser(
+        "ecg-measure",
+        help="measure VT cycle length, duration and morphology in Halifax BSPM .dat recordings",
+    )
+    ecg_parser.add_argument("recordings", nargs="+", type=Path)
+    ecg_parser.add_argument("--output", type=Path, required=True,
+                            help="folder for one JSON and one 12-lead PNG per recording plus summary.tsv")
     mri_status_parser = sub.add_parser("mri-status", help="report the cine-CMR biv-me backend")
     mri_status_parser.add_argument("--bivme-root", type=Path)
     mri_status_parser.add_argument("--python-executable", type=Path)
@@ -394,6 +402,26 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "qc-masks":
             report = run_case_qc(args.case_directory)
             print(json.dumps({"warnings": report["warnings"]}, indent=2))
+            return 0
+
+        if args.command == "ecg-measure":
+            args.output.mkdir(parents=True, exist_ok=True)
+            columns = ["file", "duration_s", "bad_leads", "vt_run_found", "run_duration_s",
+                       "spans_whole_file", "cycle_length_ms", "morphology",
+                       "frontal_axis_deg", "qrs_width_ms_estimate", "signal_quality"]
+            rows = []
+            for recording in args.recordings:
+                result = measure_ecg(recording)
+                stem = recording.stem
+                save_ecg_plot(result, args.output / f"{stem}.png")
+                result.pop("_plot", None)
+                write_json(args.output / f"{stem}.json", result)
+                rows.append("\t".join(str(result.get(c, "")) for c in columns))
+                print(f"{stem}: " + (f"CL {result['cycle_length_ms']} ms, {result['morphology']}, "
+                      f"axis {result['frontal_axis_deg']}, run {result['run_duration_s']} s"
+                      if result.get("vt_run_found") else "no VT run found"))
+            (args.output / "summary.tsv").write_text("\t".join(columns) + "\n" + "\n".join(rows) + "\n",
+                                                    encoding="utf-8")
             return 0
 
         if args.command == "mri-status":

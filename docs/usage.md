@@ -354,6 +354,26 @@ results/local-mri-case/
 The entire `results/` tree is ignored except its placeholder README. UIDs and
 source paths occur only in ignored case-level metadata and console output.
 
+## ECG recordings (VT validation data)
+
+The NIPS/mapper recordings (`.dat`, Halifax body-surface-mapping format: 154
+channels at 8192 Hz) can be measured to check VT cycle length, duration and
+morphology:
+
+```bash
+PYTHONPATH=src python -m vtseg ecg-measure data/clinical/<...>/*.dat --output <folder>
+```
+
+For each recording it writes a JSON file and a 12-lead PNG (derived from
+electrodes RA 1, LA 2, LL 3, V1 25, V2 39, V3 54, V4 61, V5 72, V6 76), plus a
+`summary.tsv`. It reports the longest fast, regular run of beats (cycle length,
+duration, whether it fills the file), the bundle-branch pattern from lead V1,
+the frontal axis, dead leads and a signal-quality grade. A 15-second file can
+only show part of an episode, so "sustained" is not decided from the file
+alone. The headers contain a timestamp and an identifier: keep recordings and
+outputs in ignored folders. The PNG needs the optional `ecg` extra
+(`matplotlib`).
+
 ## Conservative behavior
 
 - All coherent spatial slices are retained; no 12/16/20-slice subsampling occurs.

@@ -378,6 +378,24 @@ alone. The headers contain a timestamp and an identifier: keep recordings and
 outputs in ignored folders. The PNG needs the optional `ecg` extra
 (`matplotlib`).
 
+Helper scripts for the VT inventory (all outputs belong in ignored folders):
+
+- `scripts/scan_ecg_runs.py OUT.tsv FILES...` lists *every* fast, regular,
+  unpaced run in each recording, not just the longest. Use it on long
+  (10-minute) files or on folders without a NIPS log to find the VT episodes.
+- `scripts/carto_summary.py EXPORT_DIR OUT_DIR` summarises an unpacked CARTO 3
+  text export: maps, voltage of the main map, rhythm during mapping, VisiTag
+  ablation sites, PaSo VT templates and pace maps (JSON + figure). Wall labels
+  (basal/mid, septal/lateral...) are a rough frame built from the aortic,
+  RV and PA meshes and are only given when those meshes exist.
+- `scripts/carto_timing.py PATIENT_DIRS... --dates-dir data/clinical/_dates`
+  says whether each CARTO VT template was saved before the first ablation
+  burn, during ablation or after it, and gives the CARTO study day relative
+  to the documented NIPS and ablation days (days only).
+
+CARTO exports from the lab are password-protected zips; a person enters the
+password (`7z x`), and the inner export zip is then unpacked normally.
+
 ## Conservative behavior
 
 - All coherent spatial slices are retained; no 12/16/20-slice subsampling occurs.

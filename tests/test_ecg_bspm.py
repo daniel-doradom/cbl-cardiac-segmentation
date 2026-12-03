@@ -93,7 +93,8 @@ def test_measure_finds_cycle_length_and_morphology(tmp_path, cl_ms, v1_sign, exp
     assert r["vt_run_found"]
     assert abs(r["cycle_length_ms"] - cl_ms) <= 5
     assert r["morphology"] == expected
-    assert 45 <= r["frontal_axis_deg"] <= 135  # inferior axis: LL dominates
+    assert 45 <= r["frontal_axis_deg_unreliable"] <= 135  # inferior axis: LL dominates
+    assert "frontal_axis_deg" not in r  # not reported (unreliable on BSPM)
     assert r["run_duration_s"] > 7
 
 

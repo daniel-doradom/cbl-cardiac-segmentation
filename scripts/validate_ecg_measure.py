@@ -117,8 +117,8 @@ def ptbxl(root: Path) -> pd.DataFrame:
         rows.append({
             "ecg_id": row.ecg_id, "group": row.group, "heart_axis": row.heart_axis,
             "vt_run_found": bool(vt.get("vt_run_found")), "pacing_spikes": len(spikes),
-            "morphology": slow.get("morphology"), "axis_deg": slow.get("frontal_axis_deg"),
-            "axis_broad": broad_class(slow.get("frontal_axis_deg")),
+            "morphology": slow.get("morphology"), "axis_deg": slow.get("frontal_axis_deg_unreliable"),
+            "axis_broad": broad_class(slow.get("frontal_axis_deg_unreliable")),
             "qrs_window_ms": slow.get("qrs_window_ms"), "rhythm_found": bool(slow.get("vt_run_found")),
         })
     return pd.DataFrame(rows)

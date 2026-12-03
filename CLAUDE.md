@@ -92,3 +92,12 @@ Run both after any change to the code they cover.
 - Keep changes small and in feature branches; commit with clear messages that
   say why. Run the tests before committing.
 - Explain results to people in plain words first, technical detail after.
+
+## Meetings
+
+Meeting records live in `docs/meeting_notes/` (see its README). The folder is
+ignored by Git because the repo is public and the records name people and
+discuss cases. After a meeting, run /meeting-record on the transcript; for a
+later reply (Slack, email), run /meeting-record follow-up. Before starting new
+work, read the latest entry of `docs/meeting_notes/advisor_direction.md` and do
+not build on a HYPOTHESIS or DIRECTION as if it were ACCEPTED.

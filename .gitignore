@@ -27,6 +27,8 @@ configs/*case*
 # Local UID/identifier registries and personal selection notes (never commit)
 docs/*.local.md
 docs/nsha_selected_usable_series-my.md
+# Meeting records: transcripts and summaries name collaborators and discuss cases
+docs/meeting_notes/
 **/dicom_inventory.json
 **/selected_series.json
 **/segmentation_metadata.json

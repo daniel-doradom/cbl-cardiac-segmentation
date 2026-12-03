@@ -143,3 +143,14 @@ def test_paced_train_is_not_counted_as_vt(tmp_path):
     r = measure(path)
     assert r["pacing_spikes"] >= 20
     assert r["vt_run_found"] is False
+
+
+def test_spikes_ignore_sharp_qrs_at_500hz():
+    from vtseg.ecg.measure import spikes_in_array
+    fs = 500
+    t = np.arange(10 * fs) / fs
+    qrs = sum(1.5 * np.exp(-((t - c) / 0.012) ** 2) for c in np.arange(0.5, 10, 0.8))
+    x = np.column_stack([qrs * g for g in (1.0, 0.8, -0.6, 1.2)])
+    assert len(spikes_in_array(x, fs)) == 0
+    x[1000, :] += 3.0  # a one-sample pacing stimulus
+    assert list(spikes_in_array(x, fs)) == [1000]

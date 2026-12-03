@@ -22,6 +22,7 @@ means the run fills the file, so the VT may have lasted longer than measured.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -97,13 +98,30 @@ def detect_beats(filtered: dict[str, np.ndarray], good: list[str], fs: float) ->
     return peaks
 
 
-def detect_pacing_spikes(path: str | Path) -> np.ndarray:
-    """Times (s) of pacing stimuli, found as near-instant jumps at the full sampling rate.
+def spikes_in_array(x: np.ndarray, fs: float, min_leads: int = 3) -> np.ndarray:
+    """Sample indices of pacing stimuli in a (samples, leads) array in mV.
 
-    A stimulus artefact changes the potential by far more in one or two samples
-    than any QRS does, so it shows as an outlier of the first difference in
-    several electrodes at once.
+    A stimulus is a peak a few milliseconds wide, so it stands far out from the
+    signal 4 ms before and after it; a QRS changes smoothly over that span. The
+    test therefore holds at 500 Hz (public 12-lead ECGs) as well as at 8192 Hz
+    (BSPM recordings).
     """
+    x = np.asarray(x, dtype=np.float64)
+    w = max(1, int(round(0.004 * fs)))
+    if len(x) < 2 * w + 2:
+        return np.zeros(0, dtype=int)
+    dev = np.abs(x[w:-w] - 0.5 * (x[:-2 * w] + x[2 * w:]))
+    mad = np.median(dev, axis=0) + 1e-6
+    hits = ((dev > 30 * mad) & (dev > 0.5)).sum(axis=1) >= min(min_leads, x.shape[1])
+    idx = np.flatnonzero(hits) + w
+    if not len(idx):
+        return idx
+    groups = np.split(idx, np.flatnonzero(np.diff(idx) > int(0.01 * fs)) + 1)
+    return np.array([g[np.argmax(dev[g - w].max(axis=1))] for g in groups])
+
+
+def detect_pacing_spikes(path: str | Path) -> np.ndarray:
+    """Times (s) of pacing stimuli in a BSPM recording, at its full sampling rate."""
     header = read_header(path)
     channels = [electrode_channel(e) for e in ELECTRODES.values()]
     fs = header.sampling_hz
@@ -111,19 +129,13 @@ def detect_pacing_spikes(path: str | Path) -> np.ndarray:
     start = 0.0
     while start < header.duration_s:
         _, x = read_channels(path, channels, start, CHUNK_S)
-        if len(x) > 2:
-            d = np.abs(np.diff(x.astype(np.float64), axis=0))
-            mad = np.median(d, axis=0) + 1e-6
-            hits = ((d > 40 * mad) & (d > 0.15)).sum(axis=1) >= 3
-            idx = np.flatnonzero(hits)
-            if len(idx):
-                groups = np.split(idx, np.flatnonzero(np.diff(idx) > int(0.005 * fs)) + 1)
-                times.extend(start + g[0] / fs for g in groups)
+        times.extend(start + i / fs for i in spikes_in_array(x, fs))
         start += CHUNK_S
     return np.array(times)
 
 
-def longest_regular_run(peaks: np.ndarray, fs: float, paced: np.ndarray | None = None) -> tuple[int, int]:
+def longest_regular_run(peaks: np.ndarray, fs: float, paced: np.ndarray | None = None,
+                        max_rr_ms: float = MAX_VT_RR_MS) -> tuple[int, int]:
     """Index range [a, b] of beats in the longest fast regular unpaced run (b inclusive)."""
     if len(peaks) < 4:
         return 0, -1
@@ -133,7 +145,7 @@ def longest_regular_run(peaks: np.ndarray, fs: float, paced: np.ndarray | None =
     ok = np.zeros(len(rr), dtype=bool)
     for i in range(len(rr)):
         local = np.median(rr[max(0, i - 3):i + 4])
-        ok[i] = (rr[i] < MAX_VT_RR_MS and abs(rr[i] - local) <= 0.15 * local
+        ok[i] = (rr[i] < max_rr_ms and abs(rr[i] - local) <= 0.15 * local
                  and not paced[i] and not paced[i + 1])
     best = (0, -1)
     i = 0
@@ -150,9 +162,52 @@ def longest_regular_run(peaks: np.ndarray, fs: float, paced: np.ndarray | None =
     return best[0], best[1] + 1
 
 
+def qrs_window(template: dict[str, np.ndarray], good: list[str], centre: int,
+               cl_ms: float, fs: float) -> slice:
+    """QRS samples of the averaged beat: where the spatial slope exceeds 15 % of its peak.
+
+    Searched within +-150 ms of the detection point, and never wider than 45 % of
+    the cycle length, so a fast VT's next beat is not included.
+    """
+    half = int(min(0.15, 0.45 * cl_ms / 1000.0) * fs)
+    lo, hi = max(0, centre - half), min(len(next(iter(template.values()))), centre + half)
+    if not good:
+        return slice(lo, hi)
+    sv = np.sqrt(sum(np.gradient(template[k])[lo:hi] ** 2 for k in good))
+    above = np.flatnonzero(sv > 0.15 * sv.max())
+    if len(above) < 2:
+        return slice(lo, hi)
+    return slice(lo + int(above[0]), lo + int(above[-1]) + 1)
+
+
 def measure(path: str | Path) -> dict[str, Any]:
+    """Measure a Halifax BSPM recording (see module docstring)."""
     header, raw = load_twelve_lead(path)
+    result = measure_leads(raw, FS_OUT, pacing_spikes_s=detect_pacing_spikes(path),
+                           name=Path(path).name)
+    result["sampling_hz_original"] = header.sampling_hz
+    return result
+
+
+def measure_leads(
+    leads: dict[str, np.ndarray],
+    fs_in: float,
+    pacing_spikes_s: np.ndarray | None = None,
+    name: str = "",
+    max_rr_ms: float = MAX_VT_RR_MS,
+) -> dict[str, Any]:
+    """Measure 12-lead signals (mV) sampled at ``fs_in``; used for BSPM and public ECGs.
+
+    ``max_rr_ms`` sets the slowest interval accepted in the run (650 ms for VT;
+    raise it to read morphology and axis from slower rhythms).
+    """
     fs = FS_OUT
+    if fs_in != fs:
+        frac = Fraction(fs / fs_in).limit_denominator(1000)
+        raw = {k: resample_poly(np.asarray(v, dtype=np.float64), frac.numerator, frac.denominator)
+               for k, v in leads.items()}
+    else:
+        raw = {k: np.asarray(v, dtype=np.float64) for k, v in leads.items()}
     filt = {k: _bandpass(v, fs) for k, v in raw.items()}
     bad = bad_leads(filt, fs)
     good = [k for k in TWELVE_LEADS if k not in bad]
@@ -160,14 +215,13 @@ def measure(path: str | Path) -> dict[str, Any]:
     edge = int(fs) if n > 4 * int(fs) else 0
     trimmed = {k: v[edge:n - edge] for k, v in filt.items()}
     peaks = detect_beats(trimmed, good, fs) + edge
-    spikes = detect_pacing_spikes(path)
+    spikes = np.asarray(pacing_spikes_s if pacing_spikes_s is not None else [], dtype=float)
     beat_t = peaks / fs
     paced = np.array([bool(np.any((spikes > t - 0.12) & (spikes < t + 0.02))) for t in beat_t],
                      dtype=bool)
     out: dict[str, Any] = {
-        "file": Path(path).name,
+        "file": name,
         "duration_s": round(n / fs, 2),
-        "sampling_hz_original": header.sampling_hz,
         "bad_leads": bad,
         "beats_detected": int(len(peaks)),
         "pacing_spikes": int(len(spikes)),
@@ -178,7 +232,7 @@ def measure(path: str | Path) -> dict[str, Any]:
                     "note": "most 12-lead electrodes carry no ECG"})
         out["_plot"] = {"filtered": filt, "peaks": peaks, "run": None, "template": None}
         return out
-    a, b = longest_regular_run(peaks, fs, paced)
+    a, b = longest_regular_run(peaks, fs, paced, max_rr_ms)
     if b - a < 3:
         out.update({"vt_run_found": False, "note": "no fast regular unpaced run of 4 or more beats"})
         out["_plot"] = {"filtered": filt, "peaks": peaks, "run": None, "template": None}
@@ -189,11 +243,15 @@ def measure(path: str | Path) -> dict[str, Any]:
     pre, post = int(0.25 * fs), int(0.35 * fs)
     idx = [p for p in run if p - pre >= 0 and p + post < n]
     template = {k: np.mean([filt[k][p - pre:p + post] for p in idx], axis=0) for k in TWELVE_LEADS}
-    qrs = slice(pre - int(0.06 * fs), pre + int(0.06 * fs))
-    area = {k: float(np.sum(template[k][qrs]) / fs * 1000.0) for k in TWELVE_LEADS}  # mV*ms
+    qrs = qrs_window(template, good, pre, float(np.median(rr)), fs)
+    lead_in = slice(max(0, qrs.start - int(0.03 * fs)), qrs.start + 1)
+    baseline = {k: float(np.mean(template[k][lead_in])) for k in TWELVE_LEADS}
+    # net QRS area (mV*ms) above the isoelectric level just before the QRS
+    area = {k: float(np.sum(template[k][qrs] - baseline[k]) / fs * 1000.0) for k in TWELVE_LEADS}
     morph = None
     if "V1" in good:
-        morph = "RBBB-like" if area["V1"] > 0 else "LBBB-like"
+        v1 = template["V1"][qrs] - np.median(template["V1"])
+        morph = "RBBB-like" if v1.max() > -v1.min() else "LBBB-like"
     axis = None
     if "I" in good and "aVF" in good:
         axis = int(round(math.degrees(math.atan2(area["aVF"], area["I"]))))
@@ -216,6 +274,7 @@ def measure(path: str | Path) -> dict[str, Any]:
                                 int(round(float(np.percentile(rr, 75))))],
         "morphology": morph,
         "frontal_axis_deg": axis,
+        "qrs_window_ms": int(round((qrs.stop - qrs.start) / fs * 1000.0)),
         "beat_to_beat_variation": round(noise, 2),
         "signal_quality": quality,
         "qrs_net_area_mv_ms": {k: round(v, 2) for k, v in area.items()},

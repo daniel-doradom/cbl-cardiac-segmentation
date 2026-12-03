@@ -12,8 +12,11 @@ a person against the 12-lead picture it saves:
 4. Take the longest run of fast, regular beats (interval under ``MAX_VT_RR_MS``
    and within 15 % of the local median) as the VT episode.
 5. Average the beats of that run and read the bundle-branch pattern from the
-   net QRS area in V1 (positive: RBBB-like, negative: LBBB-like) and the
-   frontal axis from leads I and aVF.
+   net QRS area in V1 (positive: RBBB-like, negative: LBBB-like). A frontal
+   axis from leads I and aVF is kept only as ``frontal_axis_deg_unreliable``:
+   on public ECGs it gave the right left/normal/right class only ~72 % of the
+   time, and on BSPM vests the "limb" electrodes sit on the torso, so it is
+   not reported.
 
 A recording file holds at most a window of the episode: "spans whole file"
 means the run fills the file, so the VT may have lasted longer than measured.
@@ -273,7 +276,7 @@ def measure_leads(
         "cycle_length_iqr_ms": [int(round(float(np.percentile(rr, 25)))),
                                 int(round(float(np.percentile(rr, 75))))],
         "morphology": morph,
-        "frontal_axis_deg": axis,
+        "frontal_axis_deg_unreliable": axis,
         "qrs_window_ms": int(round((qrs.stop - qrs.start) / fs * 1000.0)),
         "beat_to_beat_variation": round(noise, 2),
         "signal_quality": quality,
@@ -312,7 +315,7 @@ def save_plot(result: dict[str, Any], png: str | Path, strip_s: float = 6.0) -> 
     title = result["file"]
     if result.get("vt_run_found"):
         title += (f" | CL {result['cycle_length_ms']} ms | {result['morphology']} | "
-                  f"axis {result['frontal_axis_deg']} | run {result['run_duration_s']} s"
+                  f"run {result['run_duration_s']} s"
                   f"{' (fills file)' if result['spans_whole_file'] else ''} | {result['signal_quality']}")
     else:
         title += " | no VT run found"

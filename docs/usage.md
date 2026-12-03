@@ -385,7 +385,10 @@ Helper scripts for the VT inventory (all outputs belong in ignored folders):
   (10-minute) files or on folders without a NIPS log to find the VT episodes.
 - `scripts/carto_summary.py EXPORT_DIR OUT_DIR` summarises an unpacked CARTO 3
   text export: maps, voltage of the main map, rhythm during mapping, VisiTag
-  ablation sites, PaSo VT templates and pace maps (JSON + figure). Wall labels
+  ablation sites, PaSo VT templates (with timing relative to the first ablation burn) and
+  pace maps with their 12-lead correlation to each VT template (JSON + figure).
+  `--map NAME` picks the main map. The pace-map exit estimate in the JSON is
+  experimental and unvalidated (pace-map positions are not exported). Wall labels
   (basal/mid, septal/lateral...) are a rough frame built from the aortic,
   RV and PA meshes and are only given when those meshes exist.
 - `scripts/carto_timing.py PATIENT_DIRS... --dates-dir data/clinical/_dates`

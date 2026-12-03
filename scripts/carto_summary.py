@@ -1,5 +1,9 @@
 """Summarise one CARTO 3 text export: maps, main map voltage/LAT, rhythm during mapping,
-VisiTag ablation sites, PaSo templates and pace maps. Writes carto_summary.json + a figure.
+VisiTag ablation sites, PaSo VT templates (with timing: before the first RF burn, during
+ablation, after the last burn) and pace maps (12-lead correlation with each VT template).
+Pace-map positions are not exported; an experimental exit estimate places a pace map at the
+map point recorded within 3 s of it (tested on NSHA2: one of two VTs fit the report, so treat
+it as unvalidated). Writes carto_summary.json + a figure.
 Usage: python -I scripts/carto_summary.py EXPORT_ROOT OUT_DIR [--map NAME]
 (EXPORT_ROOT = folder holding *_car.txt, searched recursively if deeper. The main map is the
 one with the most points unless --map names it, e.g. --map "1-LV NSR".)
@@ -169,20 +173,137 @@ else:
     summary["ablation_sites"] = "no VisiTagExport"
 
 # PaSo templates and pace maps
+RF_ON_WATTS = 5.0       # VisiTag power above this = RF on
+PM_MATCH = 0.80         # CARTO's own PM-IS correlation threshold (PaSo ConfigurationData)
+MAX_GAP_S = 3.0         # a pace map is placed only if a map point was recorded within this many seconds
+
+
+def rf_window():
+    f = src / "VisiTagExport" / "AblationData.txt"
+    if not f.exists():
+        return None
+    t = []
+    for l in f.read_text(errors="replace").splitlines()[1:]:
+        p = l.split()
+        try:
+            if len(p) > 5 and float(p[5]) > RF_ON_WATTS:
+                t.append(int(float(p[0])))
+        except ValueError:
+            pass
+    return (min(t), max(t)) if t else None
+
+
+def read_paso(f):
+    """Header fields + 12-lead ECG (1 kHz) of a PaSo IS/PM file."""
+    L = f.read_text(errors="replace").splitlines()
+    head = "\n".join(L[:12])
+    i = next(k for k, l in enumerate(L) if l.split()[:3] == ["I", "II", "III"])
+    rows = []
+    for l in L[i + 1:]:
+        p = l.split()
+        if len(p) != 12:
+            break
+        rows.append([float(v) for v in p])
+    num = lambda pat: (int(m.group(1)) if (m := re.search(pat, head)) else None)
+    return {"name": L[1].split(":", 1)[1].strip(), "cl": num(r"Cycle Length:\s*(\d+)"),
+            "t0": num(r"Timestamp Start:\s*(\d+)"), "interval": num(r"Interval Start:\s*(\d+)"),
+            "woi": [int(x) for x in m.groups()] if (m := re.search(r"Current WOI:\s*(\d+)\s+(\d+)", head)) else None,
+            "ecg": np.array(rows)}
+
+
+def best_corr(pm_ecg, tmpl):
+    """Mean 12-lead Pearson correlation of the template slid along the pace-map strip (max over shifts)."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    w = len(tmpl)
+    if len(pm_ecg) < w or w < 20:
+        return None
+    tot = None
+    for k in range(12):
+        win = sliding_window_view(pm_ecg[:, k], w)[::2]
+        win = win - win.mean(1, keepdims=True)
+        t = tmpl[:, k] - tmpl[:, k].mean()
+        den = np.linalg.norm(win, axis=1) * np.linalg.norm(t)
+        c = np.where(den > 0, win @ t / np.where(den > 0, den, 1), 0.0)
+        tot = c if tot is None else tot + c
+    return float((tot / 12).max())
+
+
+# acquisition time and position of every exported map point (to place pace maps, whose own
+# positions are not exported: the catheter is taken at the map point recorded closest in time)
+point_times, point_xyz = [], []
+for c in src.glob("*_car.txt"):
+    d = read_car(c)
+    if d is None:
+        continue
+    ids = [int(l.split("\t")[2]) for l in c.read_text(errors="replace").splitlines()[1:] if l.startswith("P")]
+    pos = dict(zip(ids, d["xyz"]))
+    for px in src.glob(f"{c.name[:-8]}_P*_Point_Export.xml"):
+        head = px.read_text(errors="replace")[:600]
+        m, s = re.search(r'Point ID="(\d+)"', head), re.search(r'StartTime="(\d+)"', head)
+        if m and s and int(m.group(1)) in pos:
+            point_times.append(int(s.group(1))); point_xyz.append(pos[int(m.group(1))])
+point_times, point_xyz = np.array(point_times), np.array(point_xyz)
+
 paso = src / "PaSoExport"
 if paso.exists():
-    tpl, pms = {}, []
-    for f in sorted(paso.glob("IS*.txt")):
-        L = f.read_text(errors="replace").splitlines()
-        if L and L[0].startswith("ID"):
-            m = re.search(r"Cycle Length:\s*(\d+)", "\n".join(L[:8]))
-            tpl[f.stem] = {"name": L[1].split(":", 1)[1].strip(), "cl_ms": int(m.group(1)) if m else None}
-    for f in paso.glob("PM*.txt"):
-        L = f.read_text(errors="replace").splitlines()
-        m = re.search(r"Best Matched IS:\s*(-?\d+)", "\n".join(L[:6]))
-        pms.append(int(m.group(1)) if m else None)
-    summary["paso_templates"] = tpl
-    summary["pace_maps"] = {"count": len(pms), "best_matched_template": Counter(pms).most_common()}
+    rf = rf_window()
+    templates = {}
+    for f in sorted(paso.glob("IS*.txt"), key=lambda x: int(re.sub(r"\D", "", x.stem) or 0)):
+        try:
+            r = read_paso(f)
+        except StopIteration:
+            continue
+        when = "no timing"
+        if rf and r["woi"]:
+            when = ("before first RF" if r["woi"][0] < rf[0] else "after last RF" if r["woi"][0] > rf[1] else "during ablation")
+        tmpl = r["ecg"][r["woi"][0] - r["t0"]: r["woi"][1] - r["t0"]] if r["woi"] and r["t0"] else None
+        templates[f.stem] = {"name": r["name"], "cl_ms": r["cl"], "timing": when,
+                             "minutes_vs_first_rf": round((r["woi"][0] - rf[0]) / 60000) if rf and r["woi"] else None,
+                             "vt_like": bool(r["cl"] and 200 <= r["cl"] <= 700), "_tmpl": tmpl}
+    pms = []
+    for f in sorted(paso.glob("PM*.txt"), key=lambda x: int(re.sub(r"\D", "", x.stem) or 0)):
+        try:
+            r = read_paso(f)
+        except StopIteration:
+            continue
+        t = r["interval"] or r["t0"]
+        pos, gap = None, None
+        if t is not None and len(point_times):
+            j = int(np.abs(point_times - t).argmin())
+            pos, gap = point_xyz[j], abs(point_times[j] - t) / 1000
+        corrs = {k: best_corr(r["ecg"], v["_tmpl"]) for k, v in templates.items()
+                 if v["vt_like"] and v["_tmpl"] is not None and len(v["_tmpl"])}
+        pms.append({"file": f.stem, "pos": pos, "gap_s": gap, "corrs": corrs})
+    S_xyz = S if len(S) else np.zeros((0, 3))
+
+    def local_bipolar(x):
+        d = np.linalg.norm(car["xyz"] - x, axis=1)
+        near = bip[(d <= 6.0) & (bip < 50)]
+        return round(float(np.median(near)), 2) if len(near) else None
+    for k, v in templates.items():
+        if not v["vt_like"]:
+            continue
+        m = sorted([(p["corrs"].get(k), p) for p in pms if p["corrs"].get(k) is not None], key=lambda x: -x[0])
+        good = [(c, p) for c, p in m if c >= PM_MATCH and p["pos"] is not None and p["gap_s"] <= MAX_GAP_S]
+        v["pace_maps_matching"] = len([1 for c, p in m if c >= PM_MATCH])
+        v["pace_maps_matching_with_position"] = len(good)
+        v["best_pace_map_corr"] = round(m[0][0], 2) if m else None
+        if good:
+            c, p = good[0]
+            ex = p["pos"]
+            v["exit_estimate"] = {
+                "from": f"{p['file']} (corr {c:.2f})", "position_gap_s": round(p["gap_s"], 1),
+                "region": label(ex) if frame else None,
+                "bipolar_mV_within_6mm": local_bipolar(ex),
+                "distance_to_nearest_ablation_mm": round(float(np.linalg.norm(S_xyz - ex, axis=1).min()), 1) if len(S_xyz) else None,
+                "xyz_carto": [round(float(x), 1) for x in ex]}
+    for v in templates.values():
+        v.pop("_tmpl", None)
+    summary["paso_templates"] = templates
+    summary["pace_maps"] = {"count": len(pms),
+                            "with_position_within_3s": int(sum(1 for p in pms if p["gap_s"] is not None and p["gap_s"] <= MAX_GAP_S)),
+                            "median_position_gap_s": round(float(np.median([p["gap_s"] for p in pms if p["gap_s"] is not None])), 1) if pms else None}
+    summary["rf_window_found"] = bool(rf)
 else:
     summary["paso_templates"] = "no PaSoExport"
 

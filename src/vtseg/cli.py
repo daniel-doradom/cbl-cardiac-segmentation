@@ -408,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
             args.output.mkdir(parents=True, exist_ok=True)
             columns = ["file", "duration_s", "bad_leads", "vt_run_found", "run_duration_s",
                        "spans_whole_file", "cycle_length_ms", "morphology",
-                       "frontal_axis_deg", "qrs_width_ms_estimate", "signal_quality"]
+                       "frontal_axis_deg", "paced_beats", "signal_quality"]
             rows = []
             for recording in args.recordings:
                 result = measure_ecg(recording)

@@ -368,7 +368,9 @@ For each recording it writes a JSON file and a 12-lead PNG (derived from
 electrodes RA 1, LA 2, LL 3, V1 25, V2 39, V3 54, V4 61, V5 72, V6 76), plus a
 `summary.tsv`. It reports the longest fast, regular run of beats (cycle length,
 duration, whether it fills the file), the bundle-branch pattern from lead V1,
-the frontal axis, dead leads and a signal-quality grade. A 15-second file can
+the frontal axis, dead leads and a signal-quality grade. Beats preceded by a
+pacing stimulus (drive trains, ATP) are excluded, and recordings where most
+12-lead electrodes carry no ECG are reported as unusable. A 15-second file can
 only show part of an episode, so "sustained" is not decided from the file
 alone. The headers contain a timestamp and an identifier: keep recordings and
 outputs in ignored folders. The PNG needs the optional `ecg` extra

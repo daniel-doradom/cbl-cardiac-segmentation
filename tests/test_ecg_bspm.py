@@ -128,3 +128,18 @@ def test_cli_writes_json_and_summary(tmp_path):
     assert abs(result["cycle_length_ms"] - 350) <= 5
     assert "_plot" not in result
     assert (out / "summary.tsv").read_text().startswith("file\t")
+
+
+def test_paced_train_is_not_counted_as_vt(tmp_path):
+    path = tmp_path / "paced.dat"
+    sig = vt_signals(10.0, 400, -1.5)
+    t = np.arange(int(10.0 * FS)) / FS
+    spikes = np.zeros_like(t)
+    for c in np.arange(0.5, 10.0, 0.4):
+        spikes[int((c - 0.03) * FS)] = 5.0  # 5 mV one-sample stimulus 30 ms before each QRS
+    for e in ELECTRODES.values():
+        sig[e + 1] = sig[e + 1] + spikes * (1 if e % 2 else -1)
+    write_bspm(path, sig, 10.0)
+    r = measure(path)
+    assert r["pacing_spikes"] >= 20
+    assert r["vt_run_found"] is False

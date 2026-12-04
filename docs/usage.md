@@ -386,11 +386,21 @@ Helper scripts for the VT inventory (all outputs belong in ignored folders):
 - `scripts/carto_summary.py EXPORT_DIR OUT_DIR` summarises an unpacked CARTO 3
   text export: maps, voltage of the main map, rhythm during mapping, VisiTag
   ablation sites, PaSo VT templates (with timing relative to the first ablation burn) and
-  pace maps with their 12-lead correlation to each VT template (JSON + figure).
-  `--map NAME` picks the main map. The pace-map exit estimate in the JSON is
-  experimental and unvalidated (pace-map positions are not exported). Wall labels
-  (basal/mid, septal/lateral...) are a rough frame built from the aortic,
-  RV and PA meshes and are only given when those meshes exist.
+  pace maps matching each VT template (JSON + figure). Always pass `--map NAME`
+  for the substrate (voltage) map: the largest map can be an activation map
+  recorded during VT. `--site-map NAME` (repeatable) adds maps, such as the RV
+  map, for the voltage at ablation sites (nearest point within 5 mm; farther
+  sites are reported as unresolved). RF time is the time with power > 5 W
+  (`rf_on_s`); the VisiTag tag time is reported separately and is shorter.
+  Pace-map matches use CARTO's own score (`PMISCorrelations.txt`, >= 0.8);
+  PaSo strips that cannot be read in full are flagged. The pace-map exit
+  estimate in the JSON is experimental and unvalidated (pace-map positions are
+  not exported). Wall labels (basal/mid, septal/lateral...) are a rough,
+  unvalidated frame built from the aortic, RV and pulmonary-artery meshes and
+  are only given when a mesh named exactly "PA" exists.
+  Only `Version.txt`, `*_car.txt`, `*.mesh`, `VisiTagExport/`, `PaSoExport/`,
+  `*_Point_Export.xml` and the main map's `*_ECG_Export.txt` are read, so a
+  partial unzip that skips the other per-point files is enough.
 - `scripts/carto_timing.py PATIENT_DIRS... --dates-dir data/clinical/_dates`
   says whether each CARTO VT template was saved before the first ablation
   burn, during ablation or after it, and gives the CARTO study day relative

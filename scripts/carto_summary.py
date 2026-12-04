@@ -194,13 +194,17 @@ def rf_window():
 
 
 def read_paso(f):
-    """Header fields + 12-lead ECG (1 kHz) of a PaSo IS/PM file."""
+    """Header fields + 12-lead ECG (1 kHz) of a PaSo IS/PM file.
+
+    The ECG columns are fixed-width (5 characters), so a 4-digit negative value runs into its
+    neighbour ("-738-1003"); split on the numbers themselves, not on whitespace.
+    """
     L = f.read_text(errors="replace").splitlines()
     head = "\n".join(L[:12])
     i = next(k for k, l in enumerate(L) if l.split()[:3] == ["I", "II", "III"])
     rows = []
     for l in L[i + 1:]:
-        p = l.split()
+        p = re.findall(r"-?\d+(?:\.\d+)?", l)
         if len(p) != 12:
             break
         rows.append([float(v) for v in p])
